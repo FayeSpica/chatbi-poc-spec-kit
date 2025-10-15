@@ -1,0 +1,354 @@
+openapi: 3.0.3
+info:
+  title: ChatBI Visualization API Extension
+  description: 查询结果可视化功能的API扩展
+  version: 1.0.0
+
+paths:
+  /query/{query_id}/visualization/recommend:
+    post:
+      tags: [visualization]
+      summary: 获取图表推荐
+      description: 根据查询结果数据特征推荐最适合的图表类型
+      operationId: recommendChartType
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: query_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 推荐成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChartRecommendation'
+        '404':
+          description: 查询记录不存在
+
+  /query/{query_id}/visualization:
+    get:
+      tags: [visualization]
+      summary: 获取可视化元数据
+      description: 获取查询结果的可视化配置和元数据
+      operationId: getVisualizationMetadata
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: query_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 可视化元数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VisualizationMetadata'
+    
+    post:
+      tags: [visualization]
+      summary: 创建/更新可视化配置
+      description: 保存用户选择的图表类型和自定义配置
+      operationId: updateVisualization
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: query_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                selected_chart_type:
+                  type: string
+                  enum: [table, line, bar, horizontal_bar, pie, scatter, grouped_bar, area]
+                custom_config:
+                  $ref: '#/components/schemas/ChartConfiguration'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VisualizationMetadata'
+
+  /query/{query_id}/visualization/export:
+    post:
+      tags: [visualization]
+      summary: 导出图表/数据
+      description: 导出为PNG图片、CSV或Excel文件
+      operationId: exportVisualization
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: query_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [format]
+              properties:
+                format:
+                  type: string
+                  enum: [png, csv, excel]
+                include_chart:
+                  type: boolean
+                  description: 仅Excel格式有效
+                  default: true
+      responses:
+        '200':
+          description: 导出成功，返回文件
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+
+  /users/me/visualization/preferences:
+    get:
+      tags: [visualization]
+      summary: 获取用户可视化偏好
+      description: 获取当前用户的可视化偏好设置
+      operationId: getUserVisualizationPreferences
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 用户偏好
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserVisualizationPreference'
+    
+    put:
+      tags: [visualization]
+      summary: 更新用户可视化偏好
+      description: 更新用户的默认颜色方案、图例位置等偏好
+      operationId: updateUserVisualizationPreferences
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserVisualizationPreferenceUpdate'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserVisualizationPreference'
+
+components:
+  schemas:
+    ChartRecommendation:
+      type: object
+      properties:
+        chart_type:
+          type: string
+          enum: [table, line, bar, horizontal_bar, pie, scatter, grouped_bar, area]
+          description: 推荐的图表类型
+        confidence:
+          type: number
+          format: float
+          minimum: 0.0
+          maximum: 1.0
+          description: 推荐置信度
+        reason:
+          type: string
+          description: 推荐理由（中文）
+          example: "检测到时间序列数据，折线图可展示趋势变化"
+        alternative_types:
+          type: array
+          items:
+            type: string
+          description: 可选的其他图表类型
+        data_profile:
+          $ref: '#/components/schemas/DataProfile'
+    
+    DataProfile:
+      type: object
+      properties:
+        field_count:
+          type: integer
+        row_count:
+          type: integer
+        field_types:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [datetime, numeric, category, text]
+        numeric_fields:
+          type: array
+          items:
+            type: string
+        category_fields:
+          type: array
+          items:
+            type: string
+        datetime_fields:
+          type: array
+          items:
+            type: string
+        null_ratios:
+          type: object
+          additionalProperties:
+            type: number
+        unique_counts:
+          type: object
+          additionalProperties:
+            type: integer
+        is_percentage:
+          type: boolean
+    
+    VisualizationMetadata:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        query_record_id:
+          type: string
+          format: uuid
+        recommended_chart_type:
+          type: string
+        selected_chart_type:
+          type: string
+        recommendation_confidence:
+          type: number
+        recommendation_reason:
+          type: string
+        data_profile:
+          $ref: '#/components/schemas/DataProfile'
+        custom_config:
+          $ref: '#/components/schemas/ChartConfiguration'
+        export_history:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExportRecord'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    
+    ChartConfiguration:
+      type: object
+      properties:
+        title:
+          type: string
+        color_scheme:
+          type: string
+          enum: [business_blue, warm, cool, high_contrast]
+        legend_position:
+          type: string
+          enum: [top, bottom, left, right]
+        axis_labels:
+          type: object
+          properties:
+            x:
+              type: string
+            y:
+              type: string
+        show_data_labels:
+          type: boolean
+        enable_zoom:
+          type: boolean
+        enable_tooltip:
+          type: boolean
+        custom_colors:
+          type: array
+          items:
+            type: string
+    
+    ExportRecord:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        format:
+          type: string
+          enum: [png, csv, excel]
+        filename:
+          type: string
+        file_size_kb:
+          type: number
+    
+    UserVisualizationPreference:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        default_color_scheme:
+          type: string
+          enum: [business_blue, warm, cool, high_contrast]
+        default_legend_position:
+          type: string
+          enum: [top, bottom, left, right]
+        preferred_chart_types:
+          type: object
+          additionalProperties:
+            type: string
+        auto_export_format:
+          type: string
+          enum: [png, csv, excel]
+          nullable: true
+        enable_animations:
+          type: boolean
+        mobile_optimization:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    
+    UserVisualizationPreferenceUpdate:
+      type: object
+      properties:
+        default_color_scheme:
+          type: string
+          enum: [business_blue, warm, cool, high_contrast]
+        default_legend_position:
+          type: string
+          enum: [top, bottom, left, right]
+        auto_export_format:
+          type: string
+          enum: [png, csv, excel]
+          nullable: true
+        enable_animations:
+          type: boolean
+        mobile_optimization:
+          type: boolean
+

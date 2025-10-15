@@ -1,0 +1,99 @@
+version: '3.8'
+
+services:
+  # MySQL数据库 - 存储系统元数据
+  mysql:
+    image: mysql:8.0
+    container_name: chatbi-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-chatbi}
+      MYSQL_USER: ${MYSQL_USER:-chatbi}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-chatbipassword}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 5s
+      retries: 10
+    networks:
+      - chatbi-network
+
+  # Redis - 会话缓存
+  redis:
+    image: redis:7-alpine
+    container_name: chatbi-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      timeout: 3s
+      retries: 5
+    networks:
+      - chatbi-network
+
+  # ChatBI后端服务
+  # 注意：使用系统Ollama服务（localhost:11434）
+  chatbi-server:
+    build:
+      context: ./chatbi-server
+      dockerfile: Dockerfile
+    container_name: chatbi-server
+    environment:
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-chatbi}:${MYSQL_PASSWORD:-chatbipassword}@mysql:3306/${MYSQL_DATABASE:-chatbi}
+      REDIS_URL: redis://redis:6379/0
+      OLLAMA_URL: http://host.docker.internal:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-your-secret-key-change-in-production}
+      JWT_ALGORITHM: HS256
+      JWT_ACCESS_TOKEN_EXPIRE_MINUTES: 1440
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-your-32-byte-encryption-key-here!!}
+      LOG_LEVEL: INFO
+      CORS_ORIGINS: '["http://localhost:3000","http://localhost:5173"]'
+    ports:
+      - "8000:8000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./chatbi-server:/app
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - chatbi-network
+
+  # ChatBI前端应用
+  chatbi-ui:
+    build:
+      context: ./chatbi-ui
+      dockerfile: Dockerfile.dev
+    container_name: chatbi-ui
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000/api/v1
+    ports:
+      - "3000:3000"
+    depends_on:
+      - chatbi-server
+    volumes:
+      - ./chatbi-ui:/app
+      - /app/node_modules
+    networks:
+      - chatbi-network
+
+volumes:
+  mysql_data:
+  redis_data:
+
+networks:
+  chatbi-network:
+    driver: bridge
+

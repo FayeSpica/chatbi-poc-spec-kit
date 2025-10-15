@@ -1,0 +1,1223 @@
+openapi: 3.0.3
+info:
+  title: ChatBI API
+  description: ChatBI自然语言转SQL查询系统的RESTful API
+  version: 1.0.0
+  contact:
+    name: ChatBI Team
+  license:
+    name: MIT
+
+servers:
+  - url: http://localhost:8000/api/v1
+    description: 本地开发服务器
+  - url: https://api.chatbi.example.com/api/v1
+    description: 生产环境
+
+tags:
+  - name: auth
+    description: 认证与授权
+  - name: users
+    description: 用户管理
+  - name: databases
+    description: 数据库连接管理
+  - name: semantic
+    description: 语义模型管理
+  - name: query
+    description: 查询执行与管理
+  - name: history
+    description: 查询历史
+
+paths:
+  # ===== 认证端点 =====
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: 用户登录
+      description: 使用用户名和密码登录，返回JWT访问令牌
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                  example: "admin"
+                password:
+                  type: string
+                  format: password
+                  example: "password123"
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: 认证失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /auth/refresh:
+    post:
+      tags: [auth]
+      summary: 刷新访问令牌
+      description: 使用刷新令牌获取新的访问令牌
+      operationId: refreshToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        '200':
+          description: 令牌刷新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: 刷新令牌无效或过期
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ===== 用户端点 =====
+  /users/me:
+    get:
+      tags: [users]
+      summary: 获取当前用户信息
+      description: 返回当前已认证用户的个人信息
+      operationId: getCurrentUser
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 用户信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          description: 未认证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /users:
+    get:
+      tags: [users]
+      summary: 列出所有用户
+      description: 管理员查看所有用户（需要admin权限）
+      operationId: listUsers
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: 用户列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  page_size:
+                    type: integer
+        '403':
+          description: 权限不足
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    post:
+      tags: [users]
+      summary: 创建新用户
+      description: 管理员创建新用户账户（需要admin权限）
+      operationId: createUser
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreate'
+      responses:
+        '201':
+          description: 用户创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: 请求参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 权限不足
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /users/{user_id}:
+    get:
+      tags: [users]
+      summary: 获取用户详情
+      description: 管理员查看指定用户详情（需要admin权限）
+      operationId: getUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 用户详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '404':
+          description: 用户不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    put:
+      tags: [users]
+      summary: 更新用户信息
+      description: 管理员更新用户信息（需要admin权限）
+      operationId: updateUser
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdate'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '404':
+          description: 用户不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ===== 数据库连接端点 =====
+  /databases:
+    get:
+      tags: [databases]
+      summary: 列出数据库连接
+      description: 获取所有数据库连接列表
+      operationId: listDatabases
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 数据库连接列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DatabaseConnection'
+
+    post:
+      tags: [databases]
+      summary: 创建数据库连接
+      description: 管理员创建新的数据库连接（需要admin权限）
+      operationId: createDatabase
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatabaseConnectionCreate'
+      responses:
+        '201':
+          description: 连接创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatabaseConnection'
+        '400':
+          description: 连接测试失败或参数错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /databases/{database_id}:
+    get:
+      tags: [databases]
+      summary: 获取数据库连接详情
+      description: 获取指定数据库连接的详细信息
+      operationId: getDatabase
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: database_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 数据库连接详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatabaseConnection'
+
+    delete:
+      tags: [databases]
+      summary: 删除数据库连接
+      description: 管理员删除数据库连接（需要admin权限）
+      operationId: deleteDatabase
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: database_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: 删除成功
+        '409':
+          description: 存在关联的语义实体，无法删除
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /databases/{database_id}/schema:
+    get:
+      tags: [databases]
+      summary: 获取数据库模式
+      description: 获取数据库的表、列、关系等模式信息
+      operationId: getDatabaseSchema
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: database_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 数据库模式信息
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatabaseSchema'
+
+    post:
+      tags: [databases]
+      summary: 刷新数据库模式
+      description: 管理员触发模式重新发现（需要admin权限）
+      operationId: refreshDatabaseSchema
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: database_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 模式刷新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatabaseSchema'
+
+  /databases/{database_id}/test:
+    post:
+      tags: [databases]
+      summary: 测试数据库连接
+      description: 测试数据库连接是否正常
+      operationId: testDatabase
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: database_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 连接测试成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "connected"
+                  message:
+                    type: string
+                    example: "连接成功"
+        '400':
+          description: 连接失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ===== 语义模型端点 =====
+  /semantic/entities:
+    get:
+      tags: [semantic]
+      summary: 列出语义实体
+      description: 获取指定数据库的所有语义实体
+      operationId: listSemanticEntities
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: database_id
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 语义实体列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SemanticEntity'
+
+    post:
+      tags: [semantic]
+      summary: 创建语义实体
+      description: 管理员创建新的语义实体（需要admin权限）
+      operationId: createSemanticEntity
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SemanticEntityCreate'
+      responses:
+        '201':
+          description: 实体创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SemanticEntity'
+
+  /semantic/entities/{entity_id}:
+    get:
+      tags: [semantic]
+      summary: 获取语义实体详情
+      description: 获取指定语义实体的详细信息
+      operationId: getSemanticEntity
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 语义实体详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SemanticEntityDetail'
+
+    put:
+      tags: [semantic]
+      summary: 更新语义实体
+      description: 管理员更新语义实体（需要admin权限）
+      operationId: updateSemanticEntity
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SemanticEntityUpdate'
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SemanticEntity'
+
+    delete:
+      tags: [semantic]
+      summary: 删除语义实体
+      description: 管理员删除语义实体（需要admin权限）
+      operationId: deleteSemanticEntity
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: 删除成功
+
+  /semantic/entities/{entity_id}/attributes:
+    post:
+      tags: [semantic]
+      summary: 创建语义属性
+      description: 管理员为实体创建属性（需要admin权限）
+      operationId: createSemanticAttribute
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SemanticAttributeCreate'
+      responses:
+        '201':
+          description: 属性创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SemanticAttribute'
+
+  /semantic/relationships:
+    post:
+      tags: [semantic]
+      summary: 创建语义关系
+      description: 管理员创建实体间关系（需要admin权限）
+      operationId: createSemanticRelationship
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SemanticRelationshipCreate'
+      responses:
+        '201':
+          description: 关系创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SemanticRelationship'
+
+  # ===== 查询端点 =====
+  /query/execute:
+    post:
+      tags: [query]
+      summary: 执行自然语言查询
+      description: 提交自然语言问题，系统转换为SQL并执行
+      operationId: executeQuery
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueryExecuteRequest'
+      responses:
+        '200':
+          description: 查询执行成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueryExecuteResponse'
+        '400':
+          description: 查询无法理解或SQL生成失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '408':
+          description: 查询超时
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /query/sessions:
+    post:
+      tags: [query]
+      summary: 创建查询会话
+      description: 为多轮对话创建新会话
+      operationId: createQuerySession
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [database_id]
+              properties:
+                database_id:
+                  type: string
+                  format: uuid
+                session_name:
+                  type: string
+      responses:
+        '201':
+          description: 会话创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuerySession'
+
+  /query/sessions/{session_id}:
+    get:
+      tags: [query]
+      summary: 获取查询会话
+      description: 获取会话详情和历史
+      operationId: getQuerySession
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 会话详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuerySessionDetail'
+
+  /history:
+    get:
+      tags: [history]
+      summary: 获取查询历史
+      description: 获取当前用户的查询历史记录
+      operationId: getQueryHistory
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: favorites_only
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: 查询历史
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/QueryRecord'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  page_size:
+                    type: integer
+
+  /history/{record_id}/favorite:
+    post:
+      tags: [history]
+      summary: 收藏查询
+      description: 将查询标记为收藏
+      operationId: favoriteQuery
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: record_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: 收藏成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueryRecord'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    # ===== 认证相关 =====
+    TokenResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+          description: JWT访问令牌
+        refresh_token:
+          type: string
+          description: 刷新令牌
+        token_type:
+          type: string
+          example: "bearer"
+        expires_in:
+          type: integer
+          description: 令牌有效期（秒）
+          example: 86400
+
+    # ===== 用户相关 =====
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [reader, admin]
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    UserCreate:
+      type: object
+      required: [username, email, password, role]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 50
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 8
+        role:
+          type: string
+          enum: [reader, admin]
+
+    UserUpdate:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [reader, admin]
+        is_active:
+          type: boolean
+
+    # ===== 数据库连接相关 =====
+    DatabaseConnection:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        host:
+          type: string
+        port:
+          type: integer
+        database_name:
+          type: string
+        username:
+          type: string
+        connection_status:
+          type: string
+          enum: [active, inactive, error]
+        last_schema_sync:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    DatabaseConnectionCreate:
+      type: object
+      required: [name, host, port, database_name, username, password]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        host:
+          type: string
+        port:
+          type: integer
+          default: 3306
+        database_name:
+          type: string
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+
+    DatabaseSchema:
+      type: object
+      properties:
+        tables:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              columns:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    data_type:
+                      type: string
+                    is_nullable:
+                      type: boolean
+                    is_primary_key:
+                      type: boolean
+        relationships:
+          type: array
+          items:
+            type: object
+            properties:
+              from_table:
+                type: string
+              from_column:
+                type: string
+              to_table:
+                type: string
+              to_column:
+                type: string
+              relationship_type:
+                type: string
+
+    # ===== 语义模型相关 =====
+    SemanticEntity:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        database_connection_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        display_name:
+          type: string
+        description:
+          type: string
+        source_table:
+          type: string
+        synonyms:
+          type: array
+          items:
+            type: string
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    SemanticEntityCreate:
+      type: object
+      required: [database_connection_id, name, display_name, source_table]
+      properties:
+        database_connection_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        display_name:
+          type: string
+        description:
+          type: string
+        source_table:
+          type: string
+        synonyms:
+          type: array
+          items:
+            type: string
+
+    SemanticEntityUpdate:
+      type: object
+      properties:
+        display_name:
+          type: string
+        description:
+          type: string
+        synonyms:
+          type: array
+          items:
+            type: string
+        is_active:
+          type: boolean
+
+    SemanticEntityDetail:
+      allOf:
+        - $ref: '#/components/schemas/SemanticEntity'
+        - type: object
+          properties:
+            attributes:
+              type: array
+              items:
+                $ref: '#/components/schemas/SemanticAttribute'
+            relationships:
+              type: array
+              items:
+                $ref: '#/components/schemas/SemanticRelationship'
+
+    SemanticAttribute:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        semantic_entity_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        display_name:
+          type: string
+        description:
+          type: string
+        source_column:
+          type: string
+        data_type:
+          type: string
+        is_aggregatable:
+          type: boolean
+        aggregation_functions:
+          type: array
+          items:
+            type: string
+        synonyms:
+          type: array
+          items:
+            type: string
+
+    SemanticAttributeCreate:
+      type: object
+      required: [name, display_name, source_column, data_type]
+      properties:
+        name:
+          type: string
+        display_name:
+          type: string
+        description:
+          type: string
+        source_column:
+          type: string
+        data_type:
+          type: string
+        is_aggregatable:
+          type: boolean
+        aggregation_functions:
+          type: array
+          items:
+            type: string
+        synonyms:
+          type: array
+          items:
+            type: string
+
+    SemanticRelationship:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        from_entity_id:
+          type: string
+          format: uuid
+        to_entity_id:
+          type: string
+          format: uuid
+        relationship_type:
+          type: string
+          enum: [one-to-one, one-to-many, many-to-one, many-to-many]
+        from_column:
+          type: string
+        to_column:
+          type: string
+        name:
+          type: string
+
+    SemanticRelationshipCreate:
+      type: object
+      required: [from_entity_id, to_entity_id, relationship_type, from_column, to_column, name]
+      properties:
+        from_entity_id:
+          type: string
+          format: uuid
+        to_entity_id:
+          type: string
+          format: uuid
+        relationship_type:
+          type: string
+          enum: [one-to-one, one-to-many, many-to-one, many-to-many]
+        from_column:
+          type: string
+        to_column:
+          type: string
+        name:
+          type: string
+
+    # ===== 查询相关 =====
+    QueryExecuteRequest:
+      type: object
+      required: [question, database_id]
+      properties:
+        question:
+          type: string
+          description: 用户的自然语言问题
+          example: "显示总销售额"
+        database_id:
+          type: string
+          format: uuid
+          description: 要查询的数据库ID
+        session_id:
+          type: string
+          format: uuid
+          description: 会话ID（用于多轮对话上下文）
+
+    QueryExecuteResponse:
+      type: object
+      properties:
+        query_id:
+          type: string
+          format: uuid
+          description: 查询记录ID
+        semantic_query:
+          type: object
+          description: 生成的语义查询DSL
+        generated_sql:
+          type: string
+          description: 生成的SQL语句
+        results:
+          type: array
+          items:
+            type: object
+          description: 查询结果（最多10000行）
+        result_count:
+          type: integer
+          description: 结果总行数
+        execution_time_ms:
+          type: integer
+          description: 执行时间（毫秒）
+        explanation:
+          type: string
+          description: 查询解释（如何理解用户问题）
+
+    QuerySession:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        database_connection_id:
+          type: string
+          format: uuid
+        session_name:
+          type: string
+        status:
+          type: string
+          enum: [active, closed, expired]
+        started_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+
+    QuerySessionDetail:
+      allOf:
+        - $ref: '#/components/schemas/QuerySession'
+        - type: object
+          properties:
+            query_history:
+              type: array
+              items:
+                $ref: '#/components/schemas/QueryRecord'
+
+    QueryRecord:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        database_connection_id:
+          type: string
+          format: uuid
+        session_id:
+          type: string
+          format: uuid
+        user_question:
+          type: string
+        generated_sql:
+          type: string
+        execution_status:
+          type: string
+          enum: [pending, success, failed, timeout]
+        result_rows:
+          type: integer
+        execution_time_ms:
+          type: integer
+        is_favorite:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    # ===== 错误响应 =====
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: 错误类型
+        message:
+          type: string
+          description: 错误详细信息
+        details:
+          type: object
+          description: 额外的错误详情
+
